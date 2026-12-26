@@ -7,6 +7,7 @@ import time
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog
 
 from training_tracker import settings as saved
 from training_tracker.chart import CARD, GRID, INK, LINE, PAGE, SMALL, SOFT, Chart
@@ -82,17 +83,25 @@ class Tracker:
         self.settings = saved.load(path)
         if os.name == "nt":
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on scaled screens
+            # Its own button on the taskbar, with its own icon.
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("training-tracker")
         be_gentle()
         self.root = open_window()
         self.scale = self.root.winfo_fpixels("1i") / 96
         self.root.configure(bg=PAGE)
+        if os.name == "nt":
+            self.root.iconbitmap(default=str(Path(__file__).with_name("icon.ico")))
         self.root.minsize(int(620 * self.scale), int(420 * self.scale))
         wide = min(int(1080 * self.scale), self.root.winfo_screenwidth() - 40)
         high = min(int(700 * self.scale), self.root.winfo_screenheight() - 100)
         self.root.geometry(f"{wide}x{high}")
         self.body: tk.Frame | None = None
         self.hidden = False
-        self.build()
+        try:
+            self.build()
+        except Exception:
+            self.root.destroy()  # don't leave an empty window behind
+            raise
         self.root.bind("<Map>", self.back)
         self.tick()
 
@@ -176,10 +185,11 @@ class Tracker:
         self.state = tk.Label(line, bg=CARD, fg=INK, font=big, text=self.settings["title"])
         self.light.pack(side="left")
         self.state.pack(side="left", padx=gap)
-        tk.Button(
-            line, text="Customise", command=self.customise, bg=GRID, fg=INK, relief="flat",
-            activebackground=SOFT, font=SMALL, padx=10,
-        ).pack(side="right")  # fmt: skip
+        for text, action in (("Customise", self.customise), ("Projects", self.show_projects)):
+            tk.Button(
+                line, text=text, command=action, bg=GRID, fg=INK, relief="flat",
+                activebackground=SOFT, font=SMALL, padx=10,
+            ).pack(side="right", padx=(gap, 0))  # fmt: skip
         self.message = tk.Label(
             top, bg=CARD, fg=INK, font=("Segoe UI", 11), anchor="w", justify="left"
         )
@@ -199,9 +209,48 @@ class Tracker:
 
         Customise(self.root, self.settings, self.path.parent, self.use)
 
+    def show_projects(self) -> None:
+        menu = tk.Menu(self.root, tearoff=False)
+        for path in saved.projects():
+            here = "●  " if path == self.path else "     "
+            menu.add_command(label=here + saved.title(path), command=lambda p=path: self.open(p))
+        menu.add_separator()
+        menu.add_command(label="     New project...", command=self.new_project)
+        menu.add_command(label="     Open a settings file...", command=self.open_file)
+        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+
+    def new_project(self) -> None:
+        name = simpledialog.askstring("New project", "Name of the project:", parent=self.root)
+        if name and name.strip():
+            path = saved.new_project(name)
+            saved.save(path, saved.START | {"title": name.strip()})
+            self.open(path)
+            self.customise()
+
+    def open_file(self) -> None:
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Settings", "*.json")])
+        if path:
+            self.open(Path(path).resolve())
+
+    def open(self, path: Path) -> None:
+        """Switches to another project. A file that can't be used changes nothing."""
+        before = self.path, self.settings
+        try:
+            self.path, self.settings = path, saved.load(path)
+            self.build()
+        except PROBLEMS as problem:
+            self.path, self.settings = before
+            self.build()
+            messagebox.showerror("Training Tracker", explain(path, problem), parent=self.root)
+        else:
+            saved.remember(path)
+        self.update_status()
+        self.update_graphs()
+
     def use(self, new: dict) -> None:
         self.settings = new
         saved.save(self.path, new)
+        saved.remember(self.path)
         self.build()
         self.update_status()
         self.update_graphs()
@@ -284,11 +333,25 @@ class Tracker:
         return f"{history[number]:.3g} {unit}   " + (f"{simple_time(ago)} ago" if ago else "now")
 
 
-def run(path: Path) -> None:
-    try:
-        tracker = Tracker(path)
-    except (ValueError, KeyError) as problem:
-        # json's own message says which line is wrong.
-        kind = "isn't valid JSON" if isinstance(problem, json.JSONDecodeError) else "is wrong"
-        raise SystemExit(f"{path} {kind}: {problem}") from None
+PROBLEMS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def explain(path: Path, problem: Exception) -> str:
+    # json's own message says which line is wrong.
+    kind = "isn't valid JSON" if isinstance(problem, json.JSONDecodeError) else "can't be used"
+    return f"{path.name} {kind}: {problem}"
+
+
+def run(path: Path | None) -> None:
+    """Opens this settings file. Without one: the last project, or an empty one."""
+    choices = [path] if path else [*saved.projects(), saved.new_project("Training")]
+    for number, choice in enumerate(choices, 1):
+        try:
+            tracker = Tracker(choice)
+            break
+        except PROBLEMS as problem:
+            if number == len(choices):
+                raise SystemExit(explain(choice, problem)) from None
+    if choice.exists():
+        saved.remember(choice)
     tracker.root.mainloop()

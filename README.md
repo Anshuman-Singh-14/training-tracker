@@ -7,19 +7,29 @@ A small window that shows how busy your PC is, and plots the log of any training
 - **Works with any training** that writes a log: JSON lines, CSV or plain text.
 - **Light:** it had no measurable effect on training speed ([numbers below](#how-it-stays-out-of-the-way)).
 - **Only reads.** It never touches your training or its files.
-- **No other packages.** Only Python 3.11 or newer.
+- **An app or a package.** The app needs nothing else. The package needs only Python 3.11 or newer.
 
-Made for Windows. GPU graphs need an NVIDIA card. Other cards show "Not measured".
+Made for 64-bit Windows 10 and 11. GPU graphs need an NVIDIA card. Other cards show "Not measured".
 
-## Use it
+## Get the app
+
+1. Download **Training-Tracker-Setup.exe** from the
+   [latest release](https://github.com/Anshuman-Singh-14/training-tracker/releases/latest).
+2. Open it. Windows may say "Windows protected your PC", because the app isn't signed. Choose
+   **More info**, then **Run anyway**.
+3. Open **Training Tracker** from the Start menu.
+4. Press **Customise**, then **Add a log file**, and tick the numbers you want to see.
+
+**Projects** switches between trainings, and the app opens the last one next time. To remove the app, use
+Settings, Apps. Your projects are kept in `%APPDATA%\Training Tracker`.
+
+## Or use it with Python
 
 ```powershell
 uv tool install git+https://github.com/Anshuman-Singh-14/training-tracker
-training-tracker my-project.json
+training-tracker                  # the last project
+training-tracker my-project.json  # or this settings file
 ```
-
-Press **Customise**, then **Add a log file**, and tick the numbers you want to see. Save makes
-`my-project.json`, and the next start uses it.
 
 To see it with made-up numbers first, download this repo and run `training-tracker examples/demo.json`.
 
@@ -77,7 +87,8 @@ Gpu().temperature()      # 64.0, or None without an NVIDIA card
 run("my-project.json")   # opens the window, and returns when it is closed
 ```
 
-[bolchaal](https://github.com/Anshuman-Singh-14/bolchaal) uses it this way.
+Another program can also open the installed app with its own settings file:
+`training-tracker.exe my-project.json`. [bolchaal](https://github.com/Anshuman-Singh-14/bolchaal) does both.
 
 ## Licence
 

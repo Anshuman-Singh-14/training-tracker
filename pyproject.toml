@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "training-tracker"
-version = "0.1.0"
+version = "0.2.0"
 description = "A small, light window that plots any training log and how busy your PC is."
 readme = "README.md"
 license = "MIT"
@@ -13,12 +13,16 @@ dependencies = []  # only Python itself
 
 [project.optional-dependencies]
 dev = ["pytest==9.0.2", "ruff==0.15.0"]
+app = ["pyinstaller==6.22.3"]
 
 [project.scripts]
 training-tracker = "training_tracker.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+training_tracker = ["icon.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

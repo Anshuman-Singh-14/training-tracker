@@ -1,0 +1,66 @@
+name: app
+# A tag like v0.2.0 publishes a release. Started by hand, it only builds and tests.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[app]"
+      - name: Read the version, and check that the tag has the same one
+        run: |
+          $version = python -c "import importlib.metadata as m; print(m.version('training-tracker'))"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "tag is not v$version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Pack the app
+        run: >
+          pyinstaller packaging/app.py --name training-tracker --windowed --noconfirm --clean
+          --icon src/training_tracker/icon.ico --collect-data training_tracker
+          --hidden-import training_tracker.app --hidden-import training_tracker.customise
+      - name: Make the installer
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" packaging\installer.iss
+          if ($LASTEXITCODE) { throw "installer failed" }
+      - name: Install it, try it, remove it
+        run: |
+          function Run($file, $arguments) {
+            $done = Start-Process $file $arguments -PassThru
+            if (-not $done.WaitForExit(120000)) { $done.Kill(); throw "$file didn't finish" }
+            if ($done.ExitCode) { throw "$file ended with $($done.ExitCode)" }
+          }
+          Run dist\Training-Tracker-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\training-tracker.exe'
+          $app = (Get-ItemProperty $key).'(default)'
+          Run $app '--test'
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Training Tracker.lnk")) { throw 'not in the Start menu' }
+          Run (Join-Path (Split-Path $app) 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          Start-Sleep 5
+          if ((Test-Path $app) -or (Test-Path $key)) { throw 'something was left behind' }
+          "{0:N1} MB" -f ((Get-Item dist\Training-Tracker-Setup.exe).Length / 1MB)
+      - name: Write down its SHA-256
+        run: |
+          $hash = (Get-FileHash dist\Training-Tracker-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Training-Tracker-Setup.exe" | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Training-Tracker-Setup
+          path: |
+            dist/Training-Tracker-Setup.exe
+            dist/SHA256SUMS.txt
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create $env:GITHUB_REF_NAME dist/Training-Tracker-Setup.exe dist/SHA256SUMS.txt
+          --verify-tag --title "Training Tracker $env:VERSION" --notes-file packaging/release-notes.md

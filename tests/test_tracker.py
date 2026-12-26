@@ -21,6 +21,12 @@ def add(path, text):
         file.write(text)
 
 
+@pytest.fixture(autouse=True)
+def own_home(tmp_path, monkeypatch):
+    """The tests must never touch the projects of the person who runs them."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+
+
 # --- reading logs ---
 
 
@@ -331,3 +337,74 @@ def test_customise_changes_what_is_tracked(window, tmp_path):
     assert "gpu_load" not in kept["resources"]
     assert window.graphs[0][1].values == list(range(9)) or window.update_graphs() is None
     assert window.graphs[0][1].values == list(range(9))
+
+
+# --- the app ---
+
+
+def project(path, title="Mine", **more):
+    settings.save(path, settings.START | {"title": title} | more)
+    return path
+
+
+def test_projects_are_remembered_newest_first_and_deleted_ones_are_forgotten(tmp_path):
+    assert settings.projects() == []
+    a, b = project(tmp_path / "a.json"), project(tmp_path / "b.json")
+    for path in (a, b, a):
+        settings.remember(path)
+    assert settings.projects() == [a, b] and settings.title(a) == "Mine"
+    a.unlink()
+    assert settings.projects() == [b]
+    (settings.home() / "projects.json").write_text("broken")
+    assert settings.projects() == []
+
+
+def test_new_projects_get_a_safe_free_file():
+    first = settings.new_project('my: "net" / v2')
+    assert first.name == "my net  v2.json"
+    project(first)
+    assert settings.new_project('my: "net" / v2').name == "my net  v2 2.json"
+
+
+def test_switching_projects(window, tmp_path, monkeypatch):
+    from training_tracker import app
+
+    said = []
+    monkeypatch.setattr(app.messagebox, "showerror", lambda *text, **_: said.append(text[1]))
+    first = window.path
+    window.open(project(tmp_path / "other.json", "Other", resources=["memory"]))
+    assert window.root.title() == "Other" and list(window.resources) == ["memory"]
+    assert settings.projects()[0].name == "other.json"
+
+    (tmp_path / "bad.json").write_text("{oops")
+    project(tmp_path / "odd.json", resources=["moon"])
+    for name in ("bad.json", "odd.json"):
+        window.open(tmp_path / name)
+        assert window.root.title() == "Other"  # the good one stays
+    assert "valid JSON" in said[0] and "odd.json" in said[1]
+    window.open(first)
+    assert window.graphs
+
+
+def test_starting_without_a_file_opens_the_last_good_project(tmp_path, monkeypatch):
+    from training_tracker import app
+
+    opened = []
+
+    class Fake:
+        def __init__(self, path):
+            settings.load(path)
+            opened.append(path)
+            self.root = type("Root", (), {"mainloop": lambda self: None})()
+
+    monkeypatch.setattr(app, "Tracker", Fake)
+    app.run(None)
+    assert opened[-1].name == "Training.json"  # the very first start
+    good, bad = project(tmp_path / "good.json"), project(tmp_path / "bad.json")
+    settings.remember(good)
+    settings.remember(bad)
+    bad.write_text("{oops")
+    app.run(None)
+    assert opened[-1] == good
+    with pytest.raises(SystemExit, match="valid JSON"):
+        app.run(bad)

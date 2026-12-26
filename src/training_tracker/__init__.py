@@ -16,8 +16,8 @@ from training_tracker.sources import LogFile, Series, read_status
 __all__ = ["Gpu", "LogFile", "Meter", "Series", "read_status", "run"]
 
 
-def run(settings: str | Path) -> None:
-    """Opens the window and returns when it is closed."""
+def run(settings: str | Path | None = None) -> None:
+    """Opens the window and returns when it is closed. Without settings: the last project."""
     from training_tracker.app import run as open_app  # only now, because it needs a screen
 
-    open_app(Path(settings).resolve())
+    open_app(Path(settings).resolve() if settings else None)
