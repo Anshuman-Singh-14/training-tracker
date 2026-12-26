@@ -1,0 +1,35 @@
+{
+  "title": "Demo (made-up numbers)",
+  "logs": [
+    "training.csv",
+    "training.log"
+  ],
+  "graphs": [
+    {
+      "title": "Accuracy",
+      "file": "training.csv",
+      "names": [
+        "accuracy"
+      ],
+      "step": "epoch",
+      "max": 1,
+      "target": 0.85
+    },
+    {
+      "title": "Loss (lower is better)",
+      "file": "training.csv",
+      "names": [
+        "loss"
+      ],
+      "step": "epoch"
+    },
+    {
+      "title": "Gradient size",
+      "file": "training.log",
+      "names": [
+        "grad_norm"
+      ],
+      "step": "iter"
+    }
+  ]
+}
